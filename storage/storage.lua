@@ -337,7 +337,9 @@ do
     local e = A.slots[sl]
     if not e then return nil end
     local f = { name = e.name, count = count or e.max }
-    if e.hash then f.nbtHash = e.hash end
+    -- plain items by name only (asking for the exact fingerprint moved the item but reported 0 on the
+    -- server, so a retry sent a second one); items with enchantments etc. need the fingerprint
+    if e.hash and not e.plain then f.nbtHash = e.hash end
     if toSlot then f.toSlot = toSlot end
     return f, e
   end
@@ -359,14 +361,9 @@ do
     if isAE(to) then return 0 end                                  -- (organize moving AE into itself)
     local f, e = filterFor(slot, limit, toSlot)
     if not f then return 0 end
-    local ok, n = pcall(realCall, A.nm, "exportItem", to, f)
+    local ok, n = pcall(realCall, A.nm, "exportItem", to, f)      -- one try only: never risk moving twice
     n = ok and tonumber(n) or 0
-    if n == 0 and e.plain and f.nbtHash then                       -- in case the hash didn't match: plain items by name
-      f.nbtHash = nil
-      ok, n = pcall(realCall, A.nm, "exportItem", to, f)
-      n = ok and tonumber(n) or 0
-    end
-    if n > 0 then A.at = -1 end
+    A.at = -1
     return n
   end
   -- into AE out of a real chest slot. Unstackable things (tools, armor...) stay in the chests so
@@ -386,13 +383,7 @@ do
     end
     local ok2, n, why = pcall(realCall, A.nm, "importItem", from, { name = it.name, fromSlot = slot, count = want })
     if not ok2 then n, why = 0, n end
-    n = tonumber(n) or 0
-    if n == 0 then                                                 -- same item from anywhere in that chest
-      local ok3, n3, why3 = pcall(realCall, A.nm, "importItem", from, { name = it.name, count = want })
-      if not ok3 then n3, why3 = 0, n3 end
-      n = tonumber(n3) or 0
-      why = why3 or why
-    end
+    n = tonumber(n) or 0                                           -- one try only, like exports
     if n > 0 then A.at = -1; A.why = nil
     else A.why = tostring(why or "took 0") end
     return n
