@@ -3518,18 +3518,31 @@ end
 -- ---------------------------------------------------------- move everything into AE
 -- Empties every storage chest into the pickup barrel, a barrel-load at a time; an Import Bus on the
 -- barrel pulls it into the ME drives. Waits while the barrel is full; pauses if it stops emptying.
-local TR = { on = false, moved = 0, last = 0, armed = 0, lastScan = 0 }
+local TR = { on = false, moved = 0, last = 0, armed = 0, lastScan = 0, max = {} }
+-- stack size per item id (tools, armor, filled tanks... are 1 and stay in the chests)
+function TR.stackable(inv, slot, it)
+  local m = TR.max[it.name]
+  if not m then
+    local ok, d = pcall(peripheral.call, inv, "getItemDetail", slot)
+    if not (ok and type(d) == "table") then return false end
+    m = d.maxCount or 64
+    TR.max[it.name] = m
+  end
+  return m > 1
+end
 SM.TR = TR                                                     -- (the TO AE button is drawn higher up)
 function TR.start() TR.on, TR.moved, TR.last = true, 0, now(); setStatus("Moving everything to AE...", CYAN) end
 function TR.stop(msg, col) TR.on = false; setStatus(msg or ("Transfer stopped: " .. commas(TR.moved) .. " items moved"), col or YELLOW); scan() end
 function TR.step()
   local pk = currentPickup()
   if not pk then return TR.stop("Transfer stopped: no pickup barrel connected", RED) end
-  local movedNow, anyLeft = 0, false
+  local movedNow, anyLeft, kept = 0, false, 0
   for _, name in ipairs(storages) do
     local ok, l = pcall(peripheral.call, name, "list")
     if ok and type(l) == "table" then
-      for slot in pairs(l) do
+      for slot, it in pairs(l) do
+       if not TR.stackable(name, slot, it) then kept = kept + it.count
+       else
         anyLeft = true
         local okP, n = pcall(peripheral.call, name, "pushItems", pk, slot)
         if okP and type(n) == "number" and n > 0 then
@@ -3538,12 +3551,14 @@ function TR.step()
         else
           break                                                    -- barrel full: let AE catch up
         end
+       end
       end
     end
     if movedNow >= 4096 then break end
   end
   if not anyLeft then
-    return TR.stop("All done! " .. commas(TR.moved) .. " items moved to AE", LIME)
+    return TR.stop("All done! " .. commas(TR.moved) .. " items moved to AE" ..
+      (kept > 0 and (" (" .. commas(kept) .. " unstackable kept in the chests)") or ""), LIME)
   end
   setStatus("Moving to AE: " .. commas(TR.moved) .. " items so far" .. (movedNow == 0 and " (waiting for the barrel to empty)" or ""), CYAN)
   if movedNow == 0 then
