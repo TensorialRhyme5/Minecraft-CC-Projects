@@ -3370,17 +3370,6 @@ local function draw()
       drawAlerts(y + 1)
       local who = owners()
       local by = H - 3
-      if CFG.title ~= "MINE" then                    -- move everything into the AE drives
-        local TR = SM.TR
-        local armed = now() - TR.armed < 5
-        local lbl = TR.on and ("STOP MOVING TO AE  (" .. commas(TR.moved) .. " moved)") or (armed and "TAP AGAIN TO MOVE ALL TO AE" or "MOVE EVERYTHING TO AE")
-        fill(RX1, by - 5, RX2, by - 5, BLACK)
-        button("toae", RX1, by - 4, RX2, by - 4, lbl, TR.on and WHITE or BLACK, TR.on and RED or (armed and YELLOW or CYAN), function()
-          if TR.on then TR.stop()
-          elseif now() - TR.armed < 5 then TR.armed = 0; TR.start(); os.queueEvent("storage_task")
-          else TR.armed = now(); setStatus("Tap again to move every stackable item from the chests to AE", YELLOW) end
-        end)
-      end
       if #who == 1 then
         button("dump", RX1, by, RX2 - 13, H - 1, "PUT AWAY MY INVENTORY", BLACK, CYAN, function()
           queue({ kind = "dump", player = who[1] }); setStatus("Emptying " .. who[1] .. "'s inventory into storage...", CYAN)
@@ -3519,63 +3508,6 @@ local function netServer()
   end
 end
 
--- ---------------------------------------------------------- move everything into AE
--- Empties every storage chest into the pickup barrel, a barrel-load at a time; an Import Bus on the
--- barrel pulls it into the ME drives. Waits while the barrel is full; pauses if it stops emptying.
-do
-SM.TR = { on = false, moved = 0, last = 0, armed = 0, lastScan = 0, max = {} }
-local TR = SM.TR                          -- (kept in SM: the main chunk is out of locals)
--- stack size per item id (tools, armor, filled tanks... are 1 and stay in the chests)
-function TR.stackable(inv, slot, it)
-  local m = TR.max[it.name]
-  if not m then
-    local ok, d = pcall(peripheral.call, inv, "getItemDetail", slot)
-    if not (ok and type(d) == "table") then return false end
-    m = d.maxCount or 64
-    TR.max[it.name] = m
-  end
-  return m > 1
-end
-function TR.start() TR.on, TR.moved, TR.last = true, 0, now(); setStatus("Moving everything to AE...", CYAN) end
-function TR.stop(msg, col) TR.on = false; setStatus(msg or ("Transfer stopped: " .. commas(TR.moved) .. " items moved"), col or YELLOW); scan() end
-function TR.step()
-  local pk = currentPickup()
-  if not pk then return TR.stop("Transfer stopped: no pickup barrel connected", RED) end
-  local movedNow, anyLeft, kept = 0, false, 0
-  for _, name in ipairs(storages) do
-    local ok, l = pcall(peripheral.call, name, "list")
-    if ok and type(l) == "table" then
-      for slot, it in pairs(l) do
-       if not TR.stackable(name, slot, it) then kept = kept + it.count
-       else
-        anyLeft = true
-        local okP, n = pcall(peripheral.call, name, "pushItems", pk, slot)
-        if okP and type(n) == "number" and n > 0 then
-          movedNow, TR.moved, TR.last = movedNow + n, TR.moved + n, now()
-          if movedNow >= 4096 then break end
-        else
-          break                                                    -- barrel full: let AE catch up
-        end
-       end
-      end
-    end
-    if movedNow >= 4096 then break end
-  end
-  if not anyLeft then
-    return TR.stop("All done! " .. commas(TR.moved) .. " items moved to AE" ..
-      (kept > 0 and (" (" .. commas(kept) .. " unstackable kept in the chests)") or ""), LIME)
-  end
-  setStatus("Moving to AE: " .. commas(TR.moved) .. " items so far" .. (movedNow == 0 and " (waiting for the barrel to empty)" or ""), CYAN)
-  if movedNow == 0 then
-    if now() - TR.last > 60 then
-      return TR.stop("Transfer paused: the barrel isn't emptying. Import Bus on it, with power? Tap TO AE to carry on.", RED)
-    end
-    sleep(0.5)
-  end
-  if now() - TR.lastScan > 20 then TR.lastScan = now(); scan() end
-end
-end
-
 -- ---------------------------------------------------------- loops
 local function worker()
   local lastScan, lastSort = -100, -100
@@ -3702,8 +3634,6 @@ local function worker()
         end
         scan()
       end
-    elseif SM.TR.on then
-      SM.TR.step()
     elseif now() - lastSort >= CFG.sortEvery then
       lastSort = now()
       local moved, stuck = sortInput()
