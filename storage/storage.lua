@@ -399,10 +399,13 @@ local function isPickupName(name)
   return name == CFG.pickup or name:find("^minecraft:barrel") ~= nil or name:find("^sophisticatedbackpacks:") ~= nil
 end
 local function currentPickup()
+  -- while a craft runs, the turtles' own CRAFTING barrel (storage_config.txt: craft = "minecraft:barrel_N")
+  -- stands in for the pickup; the finished items are moved to the real pickup at the end
+  if AEX.work and CFG.craft and peripheral.isPresent(CFG.craft) then return CFG.craft, "BARREL" end
   local barrel
   for _, name in ipairs(peripheral.getNames()) do
     if name:find("^sophisticatedbackpacks:") then return name, "BACKPACK" end   -- a docked backpack wins
-    if not barrel and (name == CFG.pickup or name:find("^minecraft:barrel")) then barrel = name end
+    if not barrel and name ~= CFG.craft and (name == CFG.pickup or name:find("^minecraft:barrel")) then barrel = name end
   end
   if peripheral.isPresent(CFG.pickup) then barrel = CFG.pickup end
   return barrel, barrel and "BARREL" or nil
@@ -2569,6 +2572,25 @@ do
     if n < got then AEX.stashPickup(pk, name, got - n) end        -- whatever didn't fit goes back
     return n, n == 0 and err or nil
   end
+  -- end of a craft: the product goes from the crafting barrel to the pickup, anything else back to storage
+  function AEX.handOver(out)
+    if not (CFG.craft and peripheral.isPresent(CFG.craft)) then return end
+    local cb = CFG.craft
+    AEX.work = false
+    local pk = currentPickup()
+    local ok, l = pcall(peripheral.call, cb, "list")
+    if not ok or type(l) ~= "table" then return end
+    for slot, it in pairs(l) do
+      if it.name == out and pk then SM.moveAll(cb, pk, slot, it.count)
+      else
+        for _, target in ipairs(homesFor(it.name)) do
+          local ok2, n = pcall(peripheral.call, cb, "pushItems", target, slot)
+          if ok2 and type(n) == "number" then it.count = it.count - n end
+          if it.count <= 0 then break end
+        end
+      end
+    end
+  end
   function AEX.fromPlayer(im, slot, it)
     local pk = currentPickup()
     local n, err = imMove(im, "exportItem", pk, { name = it.name, fromSlot = slot, count = it.count })
@@ -3696,11 +3718,14 @@ local function worker()
         if speaker then pcall(speaker.playNote, "chime", 1, 12) end
       elseif t.kind == "autocraft" then
         R.jobWood = t.wood or false                                  -- the wood picked on the recipe page
+        AEX.work = true
         local okc, made, err, parts = pcall(chainCraft, t)
         R.jobWood = nil; R.ready = {}
         if not okc then made, err = 0, tostring(made) end
         busy = nil
         SM.learnDouble(R.id[t.out], currentPickup())
+        pcall(AEX.handOver, SM.realId(R.id[t.out]))              -- crafting barrel -> pickup (leftovers -> storage)
+        AEX.work = false
         local rc0 = t.rc or {}
         local nextRc = rc0.bad and R.byOut[t.out] and R.byOut[t.out][1] or (t.rc and not rc0.bad and t.rc)
         local rejected = err and err:find("rejected the recipe", 1, true)

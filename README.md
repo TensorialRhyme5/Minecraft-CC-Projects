@@ -84,6 +84,10 @@ ME system as one big chest: search, retrieve, crafting, the smelter, remotes and
 - Sending to a player and PUT AWAY pass AE items through the pickup barrel (the Inventory Manager
   can't reach into AE itself).
 - ORGANIZE never moves anything out of AE.
+- Optional **crafting barrel**: give the crafter and transformer turtles their own barrel so ingredients never
+  pass through the pickup. Put both turtles against that barrel (wired modem on each), then on the storage computer
+  `edit storage_config.txt` and save `{ pickup = "minecraft:barrel_4", craft = "minecraft:barrel_5" }` (your
+  names from `peripherals`). Finished items are moved to the pickup when the craft is done.
 - No Import Bus on the pickup barrel, or retrieved items get pulled straight back into AE.
 
 ## Pocket Remote (`pocket/`)
