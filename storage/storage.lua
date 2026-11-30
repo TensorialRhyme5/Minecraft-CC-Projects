@@ -374,7 +374,7 @@ do
   local function importFrom(from, slot, limit)
     local ok, it = pcall(realCall, from, "getItemDetail", slot)
     if not ok or type(it) ~= "table" then return 0 end
-    if (it.maxCount or 64) <= 1 then return 0 end
+    if (it.maxCount or 64) <= 1 and #storages > 1 then return 0 end   -- (with no chests left, AE takes them too)
     local want = limit or it.count
     local ok2, n, why = pcall(realCall, A.nm, "importItem", from, { name = it.name, fromSlot = slot, count = want })
     if not ok2 then n, why = 0, n end
