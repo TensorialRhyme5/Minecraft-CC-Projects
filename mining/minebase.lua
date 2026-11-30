@@ -180,12 +180,16 @@ local function claimLayer(n, m)
   end
   local give, gc, wait
   local kk = tonumber(m.k) or 0
-  if m.have and free(m.have) then give, gc = m.have, c
+  local inSkip = false
+  for _, x in ipairs(type(m.skip) == "table" and m.skip or {}) do if tonumber(x) == c then inSkip = true end end
+  if m.have and free(m.have) and not inSkip then give, gc = m.have, c
   else
     -- 2x2 by 2x2: first our own chunk, then help the chunk of the same 2x2 with the most left,
     -- and only when the whole 2x2 is handed out move on to our chunk in the next 2x2
     local list = type(m.chunks) == "table" and m.chunks or { c }
     local last = tonumber(m.last) or list[#list]
+    local skip = {}                                                   -- old chunks no longer force-loaded
+    for _, x in ipairs(type(m.skip) == "table" and m.skip or {}) do skip[tonumber(x) or 0] = true end
     local function freeCount(cc)
       p = chunkPlan(cc)
       local f = 0
@@ -195,12 +199,12 @@ local function claimLayer(n, m)
     local order, seenC = {}, {}
     for _, own in ipairs(list) do
       own = tonumber(own)
-      if own and not seenC[own] then
+      if own and not seenC[own] and not skip[own] then
         seenC[own] = true; order[#order + 1] = own
         local base, others = math.floor((own - 1) / 4) * 4, {}
         for i = 1, 4 do
           local o = base + i
-          if o ~= own and o <= last and not seenC[o] then others[#others + 1] = { c = o, f = freeCount(o) } end
+          if o ~= own and o <= last and not seenC[o] and not skip[o] then others[#others + 1] = { c = o, f = freeCount(o) } end
         end
         table.sort(others, function(a, b) return a.f > b.f end)
         for _, o in ipairs(others) do seenC[o.c] = true; order[#order + 1] = o.c end

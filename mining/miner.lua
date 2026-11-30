@@ -24,10 +24,15 @@ local CONF = {
     { x = -96, z = -2208 }, { x = -80, z = -2208 }, { x = -96, z = -2192 }, { x = -80, z = -2192 },      -- 5-8  south of it
     { x = -128, z = -2240 }, { x = -112, z = -2240 }, { x = -128, z = -2224 }, { x = -112, z = -2224 },  -- 9-12 west
     { x = -64, z = -2240 }, { x = -48, z = -2240 }, { x = -64, z = -2224 }, { x = -48, z = -2224 },      -- 13-16 east
+    { x = -64, z = -2208 }, { x = -48, z = -2208 }, { x = -64, z = -2192 }, { x = -48, z = -2192 },      -- 17-20 south-east
+    { x = -128, z = -2208 }, { x = -112, z = -2208 }, { x = -128, z = -2192 }, { x = -112, z = -2192 },  -- 21-24 south-west
   },
-  -- flying between the base and a chunk we always go along this row first (z -2240..-2225, x -128..-33 are
-  -- all force-loaded), so we never cross an unloaded chunk. baseZ: the base chunk's row is z <= -2241.
-  hubZ = -2232, baseZ = -2241,
+  -- finished chunks that are no longer force-loaded: never go back to them (not even to help)
+  skip = { 2, 4, 7, 8, 9, 10, 11, 12 },
+  -- flying between the base and a chunk: straight south from the base down the x -96..-81 column
+  -- (z -2240, -2224, -2208 force-loaded), then along this row (z -2208..-2193: x -128..-33 all
+  -- force-loaded), so we never cross an unloaded chunk. baseZ: the base chunk's row is z <= -2241.
+  hubZ = -2200, baseZ = -2241,
   laneUp = 6,                               -- turtle n travels at (chest top + laneUp + n)
   protect = { x1 = -96, x2 = -81, z1 = -2256, z2 = -2241, y1 = 240 },   -- the base chunk: never break blocks here
   fuelTarget = 3000,                        -- fill up to this at the fuel chest (the bottom is a long way down)
@@ -316,6 +321,8 @@ local function oldChunkOf(n)                   -- how the older code numbered th
   return g * 4 + (r % 4) + 1, r >= 4
 end
 CONF.lastChunk = #CONF.chunks
+CONF.skipSet = {}
+for _, c in ipairs(CONF.skip or {}) do CONF.skipSet[c] = true end
 local function corner(c)
   local k = CONF.chunks[c] or CONF.chunks[1]
   return { x = k.x, z = k.z }
@@ -717,10 +724,10 @@ local place
 local function claim(fin)
   local tries = 0
   local chunks = {}
-  for c = groupOf(JOB.n), CONF.lastChunk, 4 do chunks[#chunks + 1] = c end
+  for c = groupOf(JOB.n), CONF.lastChunk, 4 do if not CONF.skipSet[c] then chunks[#chunks + 1] = c end end
   if fin then JOB.layer, JOB.cell = nil, 0 end                         -- (the next layer always starts fresh)
   while true do
-    local r = ask({ t = "claim", chunk = CH, chunks = chunks, last = CONF.lastChunk, have = JOB.layer, fin = fin,
+    local r = ask({ t = "claim", chunk = CH, chunks = chunks, last = CONF.lastChunk, skip = CONF.skip, have = JOB.layer, fin = fin,
       mig = JOB.mig, k = JOB.layer and K or select(2, groupOf(JOB.n)) }, 4)
     if r and r.t == "claim" then
       JOB.mig = nil
