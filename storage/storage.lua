@@ -3877,7 +3877,9 @@ local function ui()
     elseif ev == "timer" and a == timer then
       if UI.fuzzyAt and now() >= UI.fuzzyAt then rebuildList() end   -- typo search once you stop typing
       draw(); timer = os.startTimer(0.25)
-    elseif ev == "monitor_touch" and monNames[a] then
+    elseif ev == "monitor_touch" and monNames[a] and not (UI.lastTap and UI.lastTap.x == b and UI.lastTap.y == c and now() - UI.lastTap.t < 0.35) then
+      -- (a monitor reached two ways - touching the computer AND by modem - sends every tap twice)
+      UI.lastTap = { x = b, y = c, t = now() }
       for i = #hits, 1, -1 do
         local h = hits[i]
         if b >= h.x1 and b <= h.x2 and c >= h.y1 and c <= h.y2 then flash[h.id] = now(); h.fn(b, c); break end
