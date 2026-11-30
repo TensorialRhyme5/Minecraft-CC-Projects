@@ -293,6 +293,10 @@ local function isInventory(name)
   -- if it has a modem too, its network name (sophisticatedstorage:chest_3) is the one to use
   if not name:find(":", 1, true) then return false end
   if name:find("dimensional", 1, true) then return false end          -- DimStorage chest = the quarry link
+  -- Applied Energistics (ME Bridge, interfaces, drives...) is not one of our chests: never sort into it or out of it
+  for _, w in ipairs({ "me_bridge", "ae2:", "appliedenergistics", "megacells", "extendedae", "advanced_ae", "advancedae", "appflux", "expandedae" }) do
+    if name:find(w, 1, true) then return false end
+  end
   if name:find("furnace") or name:find("smoker") then return false end     -- furnaces belong to the smelter
   if name:find("dropper") then return false end                            -- droppers are the trash (over lava)
   -- machines with an inventory would eat what we "store" in them (a brewing stand burns blaze powder)
@@ -2493,8 +2497,15 @@ local function drawSearchBar()
   local q = UI.search == "" and (rec and "search recipes" or qry and "search the quarry" or "tap letters or type to search") or UI.search
   text(LX1 + 1, 5, qry and "Quarry:" or "Search:", qry and ORANGE or YELLOW, PANEL)
   if UI.mod then q = "[" .. R.modName(UI.mod) .. (R.FAMILY[UI.mod] and "+" or "") .. "] " .. (UI.search == "" and "" or UI.search) end
-  local qtxt = fit(q, LX2 - LX1 - 71) .. (UI.search ~= "" and "_" or "")
+  local qtxt = fit(q, LX2 - LX1 - 71 - (CFG.title ~= "MINE" and 12 or 0)) .. (UI.search ~= "" and "_" or "")
   if CFG.title ~= "MINE" then
+    local armed = now() - SM.TR.armed < 5
+    button("toae", LX2 - 72, 5, LX2 - 62, 5, SM.TR.on and "STOP" or (armed and "SURE?" or "TO AE"), SM.TR.on and WHITE or BLACK,
+      SM.TR.on and RED or (armed and YELLOW or CYAN), function()
+        if SM.TR.on then SM.TR.stop()
+        elseif now() - SM.TR.armed < 5 then SM.TR.armed = 0; SM.TR.start(); os.queueEvent("storage_task")
+        else SM.TR.armed = now(); setStatus("Tap SURE? to move EVERYTHING from the chests into the barrel for AE", YELLOW) end
+      end)
     button("quarry", LX2 - 60, 5, LX2 - 50, 5, qry and "ITEMS" or "QUARRY", BLACK, qry and CYAN or ORANGE, function()
       setMode(qry and "items" or "quarry")
     end)
@@ -3504,6 +3515,46 @@ local function netServer()
   end
 end
 
+-- ---------------------------------------------------------- move everything into AE
+-- Empties every storage chest into the pickup barrel, a barrel-load at a time; an Import Bus on the
+-- barrel pulls it into the ME drives. Waits while the barrel is full; pauses if it stops emptying.
+local TR = { on = false, moved = 0, last = 0, armed = 0, lastScan = 0 }
+SM.TR = TR                                                     -- (the TO AE button is drawn higher up)
+function TR.start() TR.on, TR.moved, TR.last = true, 0, now(); setStatus("Moving everything to AE...", CYAN) end
+function TR.stop(msg, col) TR.on = false; setStatus(msg or ("Transfer stopped: " .. commas(TR.moved) .. " items moved"), col or YELLOW); scan() end
+function TR.step()
+  local pk = currentPickup()
+  if not pk then return TR.stop("Transfer stopped: no pickup barrel connected", RED) end
+  local movedNow, anyLeft = 0, false
+  for _, name in ipairs(storages) do
+    local ok, l = pcall(peripheral.call, name, "list")
+    if ok and type(l) == "table" then
+      for slot in pairs(l) do
+        anyLeft = true
+        local okP, n = pcall(peripheral.call, name, "pushItems", pk, slot)
+        if okP and type(n) == "number" and n > 0 then
+          movedNow, TR.moved, TR.last = movedNow + n, TR.moved + n, now()
+          if movedNow >= 4096 then break end
+        else
+          break                                                    -- barrel full: let AE catch up
+        end
+      end
+    end
+    if movedNow >= 4096 then break end
+  end
+  if not anyLeft then
+    return TR.stop("All done! " .. commas(TR.moved) .. " items moved to AE", LIME)
+  end
+  setStatus("Moving to AE: " .. commas(TR.moved) .. " items so far" .. (movedNow == 0 and " (waiting for the barrel to empty)" or ""), CYAN)
+  if movedNow == 0 then
+    if now() - TR.last > 60 then
+      return TR.stop("Transfer paused: the barrel isn't emptying. Import Bus on it, with power? Tap TO AE to carry on.", RED)
+    end
+    sleep(0.5)
+  end
+  if now() - TR.lastScan > 20 then TR.lastScan = now(); scan() end
+end
+
 -- ---------------------------------------------------------- loops
 local function worker()
   local lastScan, lastSort = -100, -100
@@ -3630,6 +3681,8 @@ local function worker()
         end
         scan()
       end
+    elseif TR.on then
+      TR.step()
     elseif now() - lastSort >= CFG.sortEvery then
       lastSort = now()
       local moved, stuck = sortInput()
