@@ -371,7 +371,8 @@ do
   local function importFrom(from, slot, limit)
     local ok, it = pcall(realCall, from, "getItemDetail", slot)
     if not ok or type(it) ~= "table" then return 0 end
-    if (it.maxCount or 64) <= 1 then A.why = "unstackable items stay out of AE (take them out by hand)"; return 0 end
+    -- unstackables stay out of AE, except while a craft is running (a part made for the next step)
+    if (it.maxCount or 64) <= 1 and not A.work then A.why = "unstackable items stay out of AE (take them out by hand)"; return 0 end
     local want = limit or it.count
     -- the bridge only sees the chest BLOCK its modem touches: half of a double chest (27 slots)
     if from:find("^minecraft:.*chest") then
