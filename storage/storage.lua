@@ -375,9 +375,18 @@ do
     local ok, it = pcall(realCall, from, "getItemDetail", slot)
     if not ok or type(it) ~= "table" then return 0 end
     if (it.maxCount or 64) <= 1 then return 0 end
-    local ok2, n = pcall(realCall, A.nm, "importItem", from, { name = it.name, fromSlot = slot, count = limit or it.count })
-    n = ok2 and tonumber(n) or 0
-    if n > 0 then A.at = -1 end
+    local want = limit or it.count
+    local ok2, n, why = pcall(realCall, A.nm, "importItem", from, { name = it.name, fromSlot = slot, count = want })
+    if not ok2 then n, why = 0, n end
+    n = tonumber(n) or 0
+    if n == 0 then                                                 -- same item from anywhere in that chest
+      local ok3, n3, why3 = pcall(realCall, A.nm, "importItem", from, { name = it.name, count = want })
+      if not ok3 then n3, why3 = 0, n3 end
+      n = tonumber(n3) or 0
+      why = why3 or why
+    end
+    if n > 0 then A.at = -1; A.why = nil
+    else A.why = tostring(why or "took 0") end
     return n
   end
   function V.pullItems(from, slot, limit) if isAE(from) then return 0 end return importFrom(from, slot, limit) end
@@ -3841,7 +3850,7 @@ local function worker()
         setStatus("Sorted " .. commas(moved) .. " items from the input chest", LIME)
         scan(); lastScan = now()
       end
-      if stuck > 0 then setStatus(commas(stuck) .. " items couldn't fit - storage is full!", RED) end
+      if stuck > 0 then setStatus(commas(stuck) .. " items couldn't go in" .. (AEX.why and (" - AE says: " .. AEX.why) or " - storage is full!"), RED) end
     elseif now() - lastScan >= CFG.scanEvery then
       lastScan = now()
       scan()
