@@ -2497,15 +2497,8 @@ local function drawSearchBar()
   local q = UI.search == "" and (rec and "search recipes" or qry and "search the quarry" or "tap letters or type to search") or UI.search
   text(LX1 + 1, 5, qry and "Quarry:" or "Search:", qry and ORANGE or YELLOW, PANEL)
   if UI.mod then q = "[" .. R.modName(UI.mod) .. (R.FAMILY[UI.mod] and "+" or "") .. "] " .. (UI.search == "" and "" or UI.search) end
-  local qtxt = fit(q, LX2 - LX1 - 71 - (CFG.title ~= "MINE" and 12 or 0)) .. (UI.search ~= "" and "_" or "")
+  local qtxt = fit(q, LX2 - LX1 - 71) .. (UI.search ~= "" and "_" or "")
   if CFG.title ~= "MINE" then
-    local armed = now() - SM.TR.armed < 5
-    button("toae", LX2 - 72, 5, LX2 - 62, 5, SM.TR.on and "STOP" or (armed and "SURE?" or "TO AE"), SM.TR.on and WHITE or BLACK,
-      SM.TR.on and RED or (armed and YELLOW or CYAN), function()
-        if SM.TR.on then SM.TR.stop()
-        elseif now() - SM.TR.armed < 5 then SM.TR.armed = 0; SM.TR.start(); os.queueEvent("storage_task")
-        else SM.TR.armed = now(); setStatus("Tap SURE? to move EVERYTHING from the chests into the barrel for AE", YELLOW) end
-      end)
     button("quarry", LX2 - 60, 5, LX2 - 50, 5, qry and "ITEMS" or "QUARRY", BLACK, qry and CYAN or ORANGE, function()
       setMode(qry and "items" or "quarry")
     end)
@@ -3377,6 +3370,17 @@ local function draw()
       drawAlerts(y + 1)
       local who = owners()
       local by = H - 3
+      if CFG.title ~= "MINE" then                    -- move everything into the AE drives
+        local TR = SM.TR
+        local armed = now() - TR.armed < 5
+        local lbl = TR.on and ("STOP MOVING TO AE  (" .. commas(TR.moved) .. " moved)") or (armed and "TAP AGAIN TO MOVE ALL TO AE" or "MOVE EVERYTHING TO AE")
+        fill(RX1, by - 5, RX2, by - 5, BLACK)
+        button("toae", RX1, by - 4, RX2, by - 4, lbl, TR.on and WHITE or BLACK, TR.on and RED or (armed and YELLOW or CYAN), function()
+          if TR.on then TR.stop()
+          elseif now() - TR.armed < 5 then TR.armed = 0; TR.start(); os.queueEvent("storage_task")
+          else TR.armed = now(); setStatus("Tap again to move every stackable item from the chests to AE", YELLOW) end
+        end)
+      end
       if #who == 1 then
         button("dump", RX1, by, RX2 - 13, H - 1, "PUT AWAY MY INVENTORY", BLACK, CYAN, function()
           queue({ kind = "dump", player = who[1] }); setStatus("Emptying " .. who[1] .. "'s inventory into storage...", CYAN)
