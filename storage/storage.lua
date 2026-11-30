@@ -376,6 +376,14 @@ do
     if not ok or type(it) ~= "table" then return 0 end
     if (it.maxCount or 64) <= 1 then A.why = "unstackable items stay out of AE (take them out by hand)"; return 0 end
     local want = limit or it.count
+    -- the bridge only sees the chest BLOCK its modem touches: half of a double chest (27 slots)
+    if from:find("^minecraft:.*chest") then
+      local okS, size = pcall(realCall, from, "size")
+      if okS and tonumber(size) and size > 27 then
+        A.why = "the deposit is a DOUBLE chest - AE can only reach half of it. Use a single chest or a barrel"
+        if slot > 27 then return 0 end
+      end
+    end
     local ok2, n, why = pcall(realCall, A.nm, "importItem", from, { name = it.name, fromSlot = slot, count = want })
     if not ok2 then n, why = 0, n end
     n = tonumber(n) or 0
