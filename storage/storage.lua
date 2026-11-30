@@ -6,8 +6,8 @@
 -- ============================================================
 
 local CFG = {
-  input      = "minecraft:chest_0",    -- dump items here, they get filed away
-  pickup     = "minecraft:barrel_0",   -- usual pickup barrel (any barrel works if this one is replaced)
+  input      = "minecraft:chest_4",    -- dump items here, they get filed away
+  pickup     = "minecraft:barrel_4",   -- usual pickup barrel (any barrel works if this one is replaced)
   textScale  = 0.5,
   scanEvery  = 10,                     -- seconds between full re-scans
   sortEvery  = 2,                      -- seconds between input-chest checks
