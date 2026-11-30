@@ -3518,7 +3518,9 @@ end
 -- ---------------------------------------------------------- move everything into AE
 -- Empties every storage chest into the pickup barrel, a barrel-load at a time; an Import Bus on the
 -- barrel pulls it into the ME drives. Waits while the barrel is full; pauses if it stops emptying.
-local TR = { on = false, moved = 0, last = 0, armed = 0, lastScan = 0, max = {} }
+do
+SM.TR = { on = false, moved = 0, last = 0, armed = 0, lastScan = 0, max = {} }
+local TR = SM.TR                          -- (kept in SM: the main chunk is out of locals)
 -- stack size per item id (tools, armor, filled tanks... are 1 and stay in the chests)
 function TR.stackable(inv, slot, it)
   local m = TR.max[it.name]
@@ -3530,7 +3532,6 @@ function TR.stackable(inv, slot, it)
   end
   return m > 1
 end
-SM.TR = TR                                                     -- (the TO AE button is drawn higher up)
 function TR.start() TR.on, TR.moved, TR.last = true, 0, now(); setStatus("Moving everything to AE...", CYAN) end
 function TR.stop(msg, col) TR.on = false; setStatus(msg or ("Transfer stopped: " .. commas(TR.moved) .. " items moved"), col or YELLOW); scan() end
 function TR.step()
@@ -3568,6 +3569,7 @@ function TR.step()
     sleep(0.5)
   end
   if now() - TR.lastScan > 20 then TR.lastScan = now(); scan() end
+end
 end
 
 -- ---------------------------------------------------------- loops
@@ -3696,8 +3698,8 @@ local function worker()
         end
         scan()
       end
-    elseif TR.on then
-      TR.step()
+    elseif SM.TR.on then
+      SM.TR.step()
     elseif now() - lastSort >= CFG.sortEvery then
       lastSort = now()
       local moved, stuck = sortInput()
