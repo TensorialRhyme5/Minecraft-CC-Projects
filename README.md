@@ -73,6 +73,19 @@ wget https://raw.githubusercontent.com/TensorialRhyme5/Minecraft-CC-Projects/mai
 reboot
 ```
 
+## Applied Energistics storage (ME Bridge)
+
+With an Advanced Peripherals **ME Bridge** on the wired network, the Storage Manager treats the whole
+ME system as one big chest: search, retrieve, crafting, the smelter, remotes and put-away all use AE.
+
+- The ME Bridge only needs a wired modem on the same network (it doesn't have to touch anything).
+- New items go into AE first. Unstackable items (tools, armor...) are kept in ordinary chests so the
+  drives don't fill up with one-off types.
+- Sending to a player and PUT AWAY pass AE items through the pickup barrel (the Inventory Manager
+  can't reach into AE itself).
+- ORGANIZE never moves anything out of AE.
+- No Import Bus on the pickup barrel, or retrieved items get pulled straight back into AE.
+
 ## Pocket Remote (`pocket/`)
 An advanced pocket computer with a wireless or ender modem. ITEMS tab: search storage (typos OK), send items to you
 or the barrel, put your inventory away. MUSIC tab: now playing, controls, jukebox volume, shuffle a playlist.

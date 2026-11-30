@@ -273,6 +273,127 @@ do
   end
 end
 
+-- ---------------------------------------------------------- Applied Energistics (ME Bridge)
+-- The ME Bridge (Advanced Peripherals) is made to look like ONE huge chest, so search, retrieve, the
+-- crafter, the smelter and the remotes all work on AE without knowing it. Each item type gets a fixed
+-- "slot" number. Items going into AE come out of a real chest slot with importItem; items leaving AE
+-- go to a real inventory with exportItem. (AEX is a global: the main chunk is out of locals.)
+do
+  local realCall = peripheral.call
+  local A = { keyslot = {}, slots = {}, at = -1, nm = nil, max = {}, look = -math.huge }
+  AEX = A
+  local function ms() return os.epoch("utc") end
+  function A.name()
+    if A.nm and peripheral.isPresent(A.nm) then return A.nm end
+    if A.nm == nil and ms() - A.look < 5000 then return nil end      -- don't search the network every call
+    A.nm, A.look = nil, ms()
+    for _, n in ipairs(peripheral.getNames()) do
+      local ok, has = pcall(peripheral.hasType, n, "me_bridge")
+      if (ok and has) or peripheral.getType(n) == "me_bridge" then A.nm = n; break end
+    end
+    return A.nm
+  end
+  local function isAE(n) return n ~= nil and A.nm ~= nil and n == A.nm end
+  function A.items(fresh)
+    if not fresh and A.cache and ms() - A.at < 1500 then return A.cache end
+    local ok, l = pcall(realCall, A.nm, "getItems")
+    if not ok or type(l) ~= "table" then return A.cache or {} end
+    A.cache, A.at = l, ms()
+    for _, it in ipairs(l) do
+      local key = it.name .. "|" .. tostring(it.nbt or "")
+      local sl = A.keyslot[key]
+      if not sl then sl = #A.slots + 1; A.keyslot[key] = sl end
+      A.slots[sl] = { name = it.name, hash = it.nbt, plain = type(it.components) ~= "table" or next(it.components) == nil,
+        max = it.maxStackSize or 64, disp = it.displayName }
+      A.max[it.name] = it.maxStackSize or A.max[it.name]
+    end
+    return l
+  end
+  local V = {}
+  function V.list()
+    local out = {}
+    for _, it in ipairs(A.items(true)) do
+      local c = tonumber(it.count) or 0
+      if c > 0 then
+        local sl = A.keyslot[it.name .. "|" .. tostring(it.nbt or "")]
+        local e = A.slots[sl]
+        out[sl] = { name = it.name, count = c, nbt = (not e.plain) and e.hash or nil }
+      end
+    end
+    return out
+  end
+  function V.size()
+    local n = 0
+    for _, it in ipairs(A.items()) do if (tonumber(it.count) or 0) > 0 then n = n + 1 end end
+    -- AE has no slots: show the bytes used as the same share of a pretend slot count
+    local ok1, used = pcall(realCall, A.nm, "getUsedItemStorage")
+    local ok2, cap = pcall(realCall, A.nm, "getMaxItemStorage")
+    if ok1 and ok2 and tonumber(used) and tonumber(cap) and used > 0 and cap > 0 then
+      return math.max(n + 1, math.floor(n * cap / used))
+    end
+    return n + 1
+  end
+  local function filterFor(sl, count, toSlot)
+    local e = A.slots[sl]
+    if not e then return nil end
+    local f = { name = e.name, count = count or e.max }
+    if e.hash then f.nbtHash = e.hash end
+    if toSlot then f.toSlot = toSlot end
+    return f, e
+  end
+  function V.getItemDetail(slot)
+    local f, e = filterFor(slot, nil)
+    if not f then return nil end
+    f.count = nil
+    local ok, d = pcall(realCall, A.nm, "getItem", f)
+    if not ok or type(d) ~= "table" then return nil end
+    local tags = {}
+    if type(d.tags) == "table" then
+      for k, v in pairs(d.tags) do if type(k) == "number" then tags[v] = true else tags[k] = v end end
+    end
+    return { name = d.name or e.name, count = tonumber(d.count) or 0, displayName = d.displayName or e.disp,
+      maxCount = d.maxStackSize or e.max, nbt = (not e.plain) and e.hash or nil, tags = tags, components = d.components }
+  end
+  -- out of AE into a real inventory
+  function V.pushItems(to, slot, limit, toSlot)
+    if isAE(to) then return 0 end                                  -- (organize moving AE into itself)
+    local f, e = filterFor(slot, limit, toSlot)
+    if not f then return 0 end
+    local ok, n = pcall(realCall, A.nm, "exportItem", to, f)
+    n = ok and tonumber(n) or 0
+    if n == 0 and e.plain and f.nbtHash then                       -- in case the hash didn't match: plain items by name
+      f.nbtHash = nil
+      ok, n = pcall(realCall, A.nm, "exportItem", to, f)
+      n = ok and tonumber(n) or 0
+    end
+    if n > 0 then A.at = -1 end
+    return n
+  end
+  -- into AE out of a real chest slot. Unstackable things (tools, armor...) stay in the chests so
+  -- the drives don't fill up with one-off types: 0 makes the caller try the next chest.
+  local function importFrom(from, slot, limit)
+    local ok, it = pcall(realCall, from, "getItemDetail", slot)
+    if not ok or type(it) ~= "table" then return 0 end
+    if (it.maxCount or 64) <= 1 then return 0 end
+    local ok2, n = pcall(realCall, A.nm, "importItem", from, { name = it.name, fromSlot = slot, count = limit or it.count })
+    n = ok2 and tonumber(n) or 0
+    if n > 0 then A.at = -1 end
+    return n
+  end
+  function V.pullItems(from, slot, limit) if isAE(from) then return 0 end return importFrom(from, slot, limit) end
+  peripheral.call = function(name, method, ...)
+    if name ~= nil and A.nm ~= nil and name == A.nm and V[method] then return V[method](...) end
+    if method == "pushItems" then
+      local to, slot, limit, toSlot = ...
+      if isAE(to) then return importFrom(name, slot, limit) end
+    elseif method == "pullItems" then
+      local from, slot, limit, toSlot = ...
+      if isAE(from) then return V.pushItems(name, slot, limit, toSlot) end
+    end
+    return realCall(name, method, ...)
+  end
+end
+
 -- the pickup spot can hold a barrel OR a Sophisticated Backpack; neither is ever used as storage
 local function isPickupName(name)
   return name == CFG.pickup or name:find("^minecraft:barrel") ~= nil or name:find("^sophisticatedbackpacks:") ~= nil
@@ -327,12 +448,13 @@ local function findStorages()
     end
   end
   table.sort(storages)
+  if AEX.name() then table.insert(storages, 1, AEX.nm) end           -- AE first: new items go there
   for _, name in ipairs(storages) do                     -- show anything odd we're storing into, so it can be spotted
     local plain = false
     for _, w in ipairs({ "chest", "barrel", "drawer", "crate", "shulker", "storage", "backpack", "vault", "cabinet" }) do
       if name:find(w, 1, true) then plain = true; break end
     end
-    if not plain and not CFG.shown then print("Using as storage: " .. name) end
+    if not plain and not CFG.shown and name ~= AEX.nm then print("Using as storage: " .. name) end
   end
   CFG.shown = true                                       -- (only list them once, not on every rescan)
 end
@@ -1760,6 +1882,14 @@ local function scan()
   for _, b in pairs(newByName) do                    -- plain copies get used first by recipes
     table.sort(b.locs, function(a, c) if a.plain ~= c.plain then return a.plain end return a.count > c.count end)
   end
+  if AEX.nm then                                     -- AE copies first, then the old chests
+    local function aeFirst(t) table.sort(t, function(a, c) local x, y = a.inv == AEX.nm, c.inv == AEX.nm
+      if x ~= y then return x end
+      if a.plain ~= c.plain then return a.plain end
+      return a.count > c.count end) end
+    for _, e in pairs(newIndex) do aeFirst(e.locs) end
+    for _, b in pairs(newByName) do aeFirst(b.locs) end
+  end
   index, byName = newIndex, newByName
   R.ready = {}
   local pk = currentPickup()
@@ -2356,7 +2486,9 @@ local function sendToPlayer(key, want, player)
   local total, left = 0, math.min(want, e.count)
   for _, loc in ipairs(e.locs) do                 -- straight from each chest slot into your inventory
     if left <= 0 then break end
-    local n, err = imMove(im, "importItem", loc.inv, { name = e.name, fromSlot = loc.slot, count = math.min(left, loc.count) })
+    local n, err
+    if loc.inv == AEX.nm then n, err = AEX.toPlayer(im, e.name, loc, math.min(left, loc.count))   -- AE goes via the barrel
+    else n, err = imMove(im, "importItem", loc.inv, { name = e.name, fromSlot = loc.slot, count = math.min(left, loc.count) }) end
     if n == 0 and err then
       if total > 0 then return total, "your inventory is full" end
       return 0, (err:find("memory card") and "put a Memory Card bound to you in the Inventory Manager") or err
@@ -2390,7 +2522,12 @@ local function dumpPlayer(player)
     slot = tonumber(slot)
     if slot and slot >= 10 and slot <= 36 and it.name then
       local left = it.count
-      for _, chest in ipairs(homesFor(it.name)) do
+      if AEX.nm and currentPickup() then                       -- with AE: player -> barrel -> AE (or a chest)
+        local n, err = AEX.fromPlayer(im, slot, it)
+        if err then lastErr = err end
+        left, moved = left - n, moved + n
+      end
+      for _, chest in ipairs(AEX.nm and {} or homesFor(it.name)) do
         if left <= 0 then break end
         local n, err = imMove(im, "exportItem", chest, { name = it.name, fromSlot = slot, count = left })
         if err then lastErr = err end
@@ -2401,6 +2538,43 @@ local function dumpPlayer(player)
   if moved == 0 and lastErr then return 0, lastErr end
   HIST.add(moved)
   return moved
+end
+
+-- The Inventory Manager can't reach into AE itself, so AE items pass through the pickup barrel
+do
+  -- put up to `cnt` of `name` from the barrel back into storage (AE first, then chests)
+  function AEX.stashPickup(pk, name, cnt)
+    local ok, l = pcall(peripheral.call, pk, "list")
+    if not ok or type(l) ~= "table" then return 0 end
+    local done = 0
+    for slot, it in pairs(l) do
+      if done >= cnt then break end
+      if it.name == name then
+        for _, target in ipairs(homesFor(name)) do
+          if done >= cnt then break end
+          local ok2, n = pcall(peripheral.call, pk, "pushItems", target, slot, math.min(cnt - done, it.count))
+          if ok2 and type(n) == "number" then done = done + n; it.count = it.count - n end
+          if it.count <= 0 then break end
+        end
+      end
+    end
+    return done
+  end
+  function AEX.toPlayer(im, name, loc, want)
+    local pk = currentPickup()
+    if not pk then return 0, "no pickup barrel to pass AE items through" end
+    local got = SM.moveAll(AEX.nm, pk, loc.slot, want)
+    if got <= 0 then return 0, "couldn't take it out of AE (pickup barrel full?)" end
+    local n, err = imMove(im, "importItem", pk, { name = name, count = got })
+    if n < got then AEX.stashPickup(pk, name, got - n) end        -- whatever didn't fit goes back
+    return n, n == 0 and err or nil
+  end
+  function AEX.fromPlayer(im, slot, it)
+    local pk = currentPickup()
+    local n, err = imMove(im, "exportItem", pk, { name = it.name, fromSlot = slot, count = it.count })
+    if n > 0 then AEX.stashPickup(pk, it.name, n) end
+    return n, err
+  end
 end
 
 -- ORGANIZE: gather each item into one "home" chest (the one already holding the most of it),
@@ -2419,6 +2593,7 @@ local function organize()
       for _, l in ipairs(e.locs) do per[l.inv] = (per[l.inv] or 0) + l.count end
       local home, best = nil, -1
       for inv, c in pairs(per) do if c > best or (c == best and inv < home) then home, best = inv, c end end
+      if AEX.nm and per[AEX.nm] then home = AEX.nm end      -- never move things OUT of AE to tidy up
       -- 1) pull stacks from other chests into the home chest (many at once: each move takes a game tick)
       local jobs = {}
       for _, l in ipairs(e.locs) do
