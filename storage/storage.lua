@@ -145,7 +145,8 @@ if fs.exists(SAVE) then
     data.smeltRule = type(d.smeltRule) == "table" and d.smeltRule or {}
     data.dbl = type(d.dbl) == "table" and d.dbl or {}
     data.woodOf = type(d.woodOf) == "table" and d.woodOf or {}
-    for k, v in pairs(data.woodOf) do if v == false then data.woodOf[k] = nil end end   -- unfinished lookups: try again
+    -- unfinished lookups, and wood types that came back blank (a failed AE lookup was cached as "no wood"): try again
+    for k, v in pairs(data.woodOf) do if v == false or v == "" then data.woodOf[k] = nil end end
     data.smeltStop = d.smeltStop == true
     data.smeltHeld = type(d.smeltHeld) == "table" and d.smeltHeld or {}
     data.badRc = type(d.badRc) == "table" and d.badRc or nil              -- recipes the game turned down
@@ -348,7 +349,12 @@ do
     if not f then return nil end
     f.count = nil
     local ok, d = pcall(realCall, A.nm, "getItem", f)
-    if not ok or type(d) ~= "table" then return nil end
+    if not ok or type(d) ~= "table" then
+      -- the bridge wouldn't give the detail: fall back on what getItems already told us (name + display name),
+      -- so a Sophisticated chest's wood ("Spruce Iron Chest") can still be read
+      if e.disp then return { name = e.name, count = 0, displayName = e.disp, maxCount = e.max, nbt = (not e.plain) and e.hash or nil, tags = {} } end
+      return nil
+    end
     local tags = {}
     if type(d.tags) == "table" then
       for k, v in pairs(d.tags) do if type(k) == "number" then tags[v] = true else tags[k] = v end end
@@ -864,9 +870,11 @@ do
                 if d.displayName:sub(1, #wn[1] + 1) == wn[1] .. " " then w = wn[2]; break end
               end
               if it.nbt then data.names[it.name .. "#" .. it.nbt] = d.displayName end
+              data.woodOf[key] = w
+              dirty = true
+            else
+              data.woodOf[key] = nil                               -- lookup failed: don't remember "no wood", try next scan
             end
-            data.woodOf[key] = w
-            dirty = true
           end
         end
       end
