@@ -1400,6 +1400,19 @@ do
       if not tried[name] and is(name) then tried[name] = true; order[#order + 1] = name end
     end
   end
+  -- chests for things that don't stack (tools, armor...): AE refuses them, so they go to the iron chest
+  -- (or storage_config.txt: keep = "sophisticatedstorage:chest_1"), then any other chest on the network
+  function SM.keepChests()
+    local out, seen = {}, {}
+    local function add(n)
+      if n and not seen[n] and n ~= AEX.nm and peripheral.isPresent(n) then seen[n] = true; out[#out + 1] = n end
+    end
+    if type(CFG.keep) == "string" then add(CFG.keep)
+    elseif type(CFG.keep) == "table" then for _, n in ipairs(CFG.keep) do add(n) end end
+    for _, name in ipairs(storages) do if CFG.sizeKind.iron[CFG.sizeOf[name] or 0] then add(name) end end
+    for _, name in ipairs(storages) do add(name) end
+    return out
+  end
   function SM.sortInput()
     local moved, stuck = 0, 0
     SM.asks = {}
@@ -1414,10 +1427,20 @@ do
         local left = it.count
         local tried, order = {}, {}
         local e = byName[it.name]
+        local noStack = false
+        if AEX.nm then                                        -- things that don't stack never go to AE: iron chest instead
+          local okd, d = pcall(peripheral.call, INPUT, "getItemDetail", slot)
+          noStack = okd and type(d) == "table" and (d.maxCount or 64) <= 1
+        end
+        if noStack then
+          order = SM.keepChests()
+          if #order == 0 then AEX.why = "no chest for unstackable items - connect the iron chest to the network with a wired modem" end
+        else
         SM.route(it.name, order, tried, e)
         SM.route(it.name, order, tried)
         if e then for _, loc in ipairs(e.locs) do if not tried[loc.inv] then tried[loc.inv] = true; order[#order + 1] = loc.inv end end end
         for _, name in ipairs(storages) do if not tried[name] then order[#order + 1] = name end end
+        end
         for _, target in ipairs(order) do
           if left <= 0 then break end
           local ok2, n = pcall(peripheral.call, INPUT, "pushItems", target, slot)
@@ -3858,7 +3881,7 @@ local function worker()
         setStatus("Sorted " .. commas(moved) .. " items from the input chest", LIME)
         scan(); lastScan = now()
       end
-      if stuck > 0 then setStatus(commas(stuck) .. " items couldn't go in" .. (AEX.why and (" - AE says: " .. AEX.why) or " - storage is full!"), RED) end
+      if stuck > 0 then setStatus(commas(stuck) .. " items couldn't go in" .. (AEX.why and (" - " .. AEX.why) or " - storage is full!"), RED) end
     elseif now() - lastScan >= CFG.scanEvery then
       lastScan = now()
       scan()
