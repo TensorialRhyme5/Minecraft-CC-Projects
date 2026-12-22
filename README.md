@@ -219,3 +219,14 @@ reboot
 ```
 It shows the bamboo blocks in each chest, how full they are, blocks per hour and the fuel left. (The turtles have no
 modem - both sides are taken - so the screen watches the chests.)
+
+## XP Farm - Stone Puller (`xp-farm/`)
+Waits until a furnace has a full stack of stone, then moves it into a chest. No monitor needed.
+The furnace and the chest must **both touch the computer**, or **both** be on wired modems (right-clicked so they show red).
+If the furnace has side settings (Iron Furnaces), the side facing the computer or modem has to be set to output.
+
+```
+wget https://raw.githubusercontent.com/TensorialRhyme5/Minecraft-CC-Projects/main/xp-farm/startup.lua startup.lua
+reboot
+```
+The item, stack size and check speed are at the top of `stone.lua`.
