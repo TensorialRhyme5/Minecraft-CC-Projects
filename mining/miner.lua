@@ -26,12 +26,24 @@ local CONF = {
     { x = -64, z = -2240 }, { x = -48, z = -2240 }, { x = -64, z = -2224 }, { x = -48, z = -2224 },      -- 13-16 east
     { x = -64, z = -2208 }, { x = -48, z = -2208 }, { x = -64, z = -2192 }, { x = -48, z = -2192 },      -- 17-20 south-east
     { x = -128, z = -2208 }, { x = -112, z = -2208 }, { x = -128, z = -2192 }, { x = -112, z = -2192 },  -- 21-24 south-west
+    { x = -128, z = -2176 }, { x = -112, z = -2176 }, { x = -128, z = -2160 }, { x = -112, z = -2160 },  -- 25-28 next to the west
+    { x = -64, z = -2176 }, { x = -48, z = -2176 }, { x = -64, z = -2160 }, { x = -48, z = -2160 },      -- 29-32 next to the east
   },
-  -- finished chunks that are no longer force-loaded: never go back to them (not even to help)
-  skip = { 2, 4, 7, 8, 9, 10, 11, 12 },
-  -- flying between the base and a chunk: straight south from the base down the x -96..-81 column
-  -- (z -2240, -2224, -2208 force-loaded), then along this row (z -2208..-2193: x -128..-33 all
-  -- force-loaded), so we never cross an unloaded chunk. baseZ: the base chunk's row is z <= -2241.
+  -- finished chunks (1-24 are all mined out and not force-loaded any more): never go back to them
+  skip = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24 },
+  -- EVERY chunk that is force-loaded right now, by its north-west corner (from the FTB Chunks map). Flights
+  -- between the base and the chunks, and from chunk to chunk, only ever pass through these: the turtle
+  -- plans a chain of neighbouring loaded chunks and flies from chunk centre to chunk centre.
+  loaded = {
+    { x = -96, z = -2256 },                                                                              -- the base
+    { x = -96, z = -2240 }, { x = -96, z = -2224 },                                                      -- straight south of it
+    { x = -112, z = -2208 }, { x = -96, z = -2208 }, { x = -80, z = -2208 },                             -- the cross row
+    { x = -112, z = -2192 }, { x = -80, z = -2192 }, { x = -64, z = -2192 },                             -- the two ways down
+    { x = -128, z = -2176 }, { x = -112, z = -2176 }, { x = -128, z = -2160 }, { x = -112, z = -2160 },  -- chunks 25-28
+    { x = -64, z = -2176 }, { x = -48, z = -2176 }, { x = -64, z = -2160 }, { x = -48, z = -2160 },      -- chunks 29-32
+  },
+  -- only used if a flight starts or ends outside the loaded chunks above (should never happen): fly along
+  -- this row first. baseZ: the base chunk's row is z <= -2241.
   hubZ = -2200, baseZ = -2241,
   laneUp = 6,                               -- turtle n travels at (chest top + laneUp + n)
   protect = { x1 = -96, x2 = -81, z1 = -2256, z2 = -2241, y1 = 240 },   -- the base chunk: never break blocks here
@@ -291,16 +303,59 @@ local function horiz(axis, t, noDig)
   end
   return true
 end
+-- ---------------------------------------------------------- flying only through loaded chunks
+local LOADED = {}
+for _, c in ipairs(CONF.loaded or {}) do LOADED[math.floor(c.x / 16) .. "," .. math.floor(c.z / 16)] = true end
+-- the corners to fly through from column (x1,z1) to column (x2,z2): the centre of every chunk on the shortest
+-- chain of neighbouring loaded chunks. {} = same chunk, nil = one end isn't in a loaded chunk.
+-- (Two neighbouring chunk centres are joined by a straight line that only touches those two chunks.)
+local function route(x1, z1, x2, z2)
+  local ax, az, bx, bz = math.floor(x1 / 16), math.floor(z1 / 16), math.floor(x2 / 16), math.floor(z2 / 16)
+  if ax == bx and az == bz then return {} end
+  if not (LOADED[ax .. "," .. az] and LOADED[bx .. "," .. bz]) then return nil end
+  local from, queue, head = { [ax .. "," .. az] = false }, { { ax, az } }, 1
+  while head <= #queue do
+    local cx, cz = queue[head][1], queue[head][2]; head = head + 1
+    if cx == bx and cz == bz then break end
+    for _, d in ipairs({ { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } }) do
+      local nx, nz = cx + d[1], cz + d[2]
+      local k = nx .. "," .. nz
+      if LOADED[k] and from[k] == nil then from[k] = { cx, cz }; queue[#queue + 1] = { nx, nz } end
+    end
+  end
+  if from[bx .. "," .. bz] == nil then return nil end               -- no chain of loaded chunks joins them
+  local chain, cur = {}, { bx, bz }
+  while cur do
+    table.insert(chain, 1, { x = cur[1] * 16 + 8, z = cur[2] * 16 + 8 })
+    cur = from[cur[1] .. "," .. cur[2]]
+  end
+  return chain
+end
+local function flyCost(x1, z1, x2, z2)                                 -- blocks to fly between two columns
+  local way = route(x1, z1, x2, z2)
+  if not way then return math.abs(x1 - x2) + math.abs(z1 - CONF.hubZ) + math.abs(CONF.hubZ - z2) end
+  local n, cx, cz = 0, x1, z1
+  for _, w in ipairs(way) do n = n + math.abs(w.x - cx) + math.abs(w.z - cz); cx, cz = w.x, w.z end
+  return n + math.abs(x2 - cx) + math.abs(z2 - cz)
+end
 local function goTo(x, y, z, yFirst, noDig)
   local why
   HARD = false
   for _ = 1, 4 do
     local ok = true
     if yFirst then ok, why = vert(y, noDig) end
-    -- up in the air going somewhere else: along the force-loaded row first (unless it's base-to-base)
+    -- up in the air going to another chunk: only ever through force-loaded chunks
     local air = CONF.fuelChest.y + 2
-    if ok and P.y > air and y > air and P.x ~= x and not (P.z <= CONF.baseZ and z <= CONF.baseZ) then
-      ok, why = horiz("z", CONF.hubZ, noDig)
+    if ok and P.y > air and y > air then
+      local way = route(P.x, P.z, x, z)
+      if way then
+        for _, w in ipairs(way) do
+          if ok then ok, why = horiz("x", w.x, noDig) end
+          if ok then ok, why = horiz("z", w.z, noDig) end
+        end
+      elseif P.x ~= x and not (P.z <= CONF.baseZ and z <= CONF.baseZ) then   -- (outside the loaded chunks: the old way)
+        ok, why = horiz("z", CONF.hubZ, noDig)
+      end
     end
     if ok then ok, why = horiz("x", x, noDig) end
     if ok then ok, why = horiz("z", z, noDig) end
@@ -389,8 +444,7 @@ local function costHome()                      -- fuel to get back to the chests
   local d = dropDock()
   local up = math.abs(lane() - P.y)
   local across = inQ(P.x, P.z) and (math.abs(P.x - S.x) + math.abs(P.z - S.z)) or 0
-  return across + up + math.abs(S.x - d.x) + math.abs(S.z - CONF.hubZ) + math.abs(CONF.hubZ - d.z) +
-    (lane() - DOCKY) + 150
+  return across + up + flyCost(S.x, S.z, d.x, d.z) + (lane() - DOCKY) + 150
 end
 
 -- ---------------------------------------------------------- the chests (one turtle at a time)

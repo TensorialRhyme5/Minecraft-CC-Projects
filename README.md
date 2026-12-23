@@ -156,15 +156,19 @@ take turns at the chests (the mine computer gives out the turns).
 - **Updating:** U on the mine computer's Turtles tab looks up the newest version on GitHub, hands it to every turtle
   and restarts the mine computer too - new code is picked up right away (no 5-minute wait).
 - **Chunk list / route:** `CONF.chunks` in miner.lua lists every chunk to mine (4 per 2x2: NW, NE, SW, SE): chunks
-  1-8 are the first two 2x2s, 9-12 the 2x2 west of the first one (x -128..-97), 13-16 the 2x2 east (x -64..-33).
-  In the air, turtles always fly along the row z -2240..-2225 first (`CONF.hubZ`), which is force-loaded from
-  x -128 to -33 and joins the base chunk, so they never pass through an unloaded chunk.
+  1-8 are the first two 2x2s, 9-12 the 2x2 west of the first one (x -128..-97), 13-16 the 2x2 east (x -64..-33),
+  17-20 and 21-24 the 2x2s south of those (z -2208..-2177), 25-28 (x -128..-97) and 29-32 (x -64..-33) the
+  next ones south of them (z -2176..-2145). `CONF.skip` lists finished chunks that are no longer force-loaded:
+  nobody is ever sent back to them. `CONF.loaded` lists every chunk that IS force-loaded (from the FTB Chunks map);
+  in the air, every flight (base to chunk, chunk to chunk, back home) is planned as a chain of neighbouring loaded
+  chunks and flown from chunk centre to chunk centre, so a turtle never passes through an unloaded chunk.
+  To expand: force-load the new chunks plus a 1-chunk-wide path to them, then update `chunks`, `skip` and `loaded`.
 - **Turtle numbers / groups:** turtle n works in group (n-1)%4+1, three to a chunk: 1 5 9 on chunk 1, 2 6 10 on chunk 2,
   3 7 11 on chunk 3, 4 8 12 on chunk 4 (13-16 would be a 4th per chunk). The mine computer keeps the plan
   (`mine_plan.txt`) and hands out one 3-block layer at a time, top to bottom, so turtles sharing a chunk never dig the
   same layer; each uses its own corner to go up and down. When a group's chunk is all handed out it helps the chunk of
   the same 2x2 with the most left; only when the whole 2x2 is handed out does everyone move to their chunk
-  in the next 2x2 south (chunks 5-8: x -96..-65, z -2208..-2177 - force-load those). A layer whose turtle goes quiet
+  in the next 2x2 in the list (force-load it first). A layer whose turtle goes quiet
   for 30 minutes is handed to someone else.
 - **Turtles:** install `mining/miner_startup.lua` as `startup.lua`, put 16 coal in the turtle, place it on
   **top of the fuel chest**, reboot, and type its number (1-12). It works out which way it faces by itself.
